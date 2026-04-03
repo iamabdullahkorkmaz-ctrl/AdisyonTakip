@@ -1,0 +1,490 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Adisyon" />
+  <meta name="theme-color" content="#e8c87a" />
+  <link rel="manifest" href="manifest.json" />
+  <title>Adisyon</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    body { background: #0f0f0f; color: #f5e6c8; font-family: -apple-system, 'SF Pro Display', 'Helvetica Neue', Arial, sans-serif; overscroll-behavior: none; }
+    input, select, button { font-family: -apple-system, 'SF Pro Display', 'Helvetica Neue', Arial, sans-serif; }
+    ::-webkit-scrollbar { width: 4px; }
+    ::-webkit-scrollbar-track { background: #111; }
+    ::-webkit-scrollbar-thumb { background: #333; border-radius: 4px; }
+    @keyframes fadeSlide { from { opacity:0; transform:translateY(-8px); } to { opacity:1; transform:translateY(0); } }
+    .notif { animation: fadeSlide .2s ease; }
+  </style>
+</head>
+<body>
+<div id="root"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.5/babel.min.js"></script>
+<script type="text/babel">
+const { useState, useEffect, useCallback } = React;
+
+const STORAGE_KEY = 'adisyon_data_v2';
+
+const DEFAULT_CATEGORIES = [
+  { id: 1, name: "İçecekler", icon: "☕" },
+  { id: 2, name: "Yiyecekler", icon: "🍔" },
+  { id: 3, name: "Tatlılar", icon: "🍰" },
+];
+const DEFAULT_PRODUCTS = [
+  { id: 1, name: "Türk Kahvesi", price: 45, categoryId: 1 },
+  { id: 2, name: "Çay", price: 25, categoryId: 1 },
+  { id: 3, name: "Limonata", price: 55, categoryId: 1 },
+  { id: 4, name: "Ayran", price: 30, categoryId: 1 },
+  { id: 5, name: "Su", price: 15, categoryId: 1 },
+  { id: 6, name: "Köfte", price: 180, categoryId: 2 },
+  { id: 7, name: "Izgara Tavuk", price: 210, categoryId: 2 },
+  { id: 8, name: "Salata", price: 85, categoryId: 2 },
+  { id: 9, name: "Pilav", price: 65, categoryId: 2 },
+  { id: 10, name: "Künefe", price: 120, categoryId: 3 },
+  { id: 11, name: "Sütlaç", price: 90, categoryId: 3 },
+  { id: 12, name: "Baklava", price: 110, categoryId: 3 },
+];
+const DEFAULT_TABLES = Array.from({ length: 8 }, (_, i) => ({
+  id: i + 1, name: `Masa ${i + 1}`, orders: [],
+}));
+
+function loadState() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) return JSON.parse(raw);
+  } catch {}
+  return null;
+}
+function saveState(data) {
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); } catch {}
+}
+
+const TABS = { TABLES: 'tables', PRODUCTS: 'products', CATEGORIES: 'categories' };
+
+// ─── STYLES ────────────────────────────────────────────────────────────────
+const S = {
+  root: { minHeight:'100vh', background:'#0f0f0f', color:'#f5e6c8', paddingBottom:60 },
+  header: { background:'#141414', borderBottom:'1px solid #252525', padding:'12px 16px', display:'flex', alignItems:'center', justifyContent:'space-between', flexWrap:'wrap', gap:10, position:'sticky', top:0, zIndex:100 },
+  headerTitle: { fontSize:20, fontWeight:800, letterSpacing:4, color:'#e8c87a' },
+  headerSub: { fontSize:10, color:'#555', letterSpacing:2, textTransform:'uppercase' },
+  tabBar: { display:'flex', gap:4 },
+  tab: (active) => ({ background: active ? '#e8c87a' : 'transparent', color: active ? '#111' : '#777', border: active ? '1px solid #e8c87a' : '1px solid #2a2a2a', borderRadius:6, padding:'7px 13px', cursor:'pointer', fontSize:13, fontWeight: active ? 700 : 400, transition:'all .15s' }),
+  content: { maxWidth:860, margin:'0 auto', padding:'16px 12px' },
+  secHeader: { display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:16 },
+  secTitle: { fontSize:20, fontWeight:700, color:'#f5e6c8', letterSpacing:.5 },
+  addBtn: { background:'#e8c87a', color:'#111', border:'none', borderRadius:7, padding:'8px 14px', cursor:'pointer', fontWeight:700, fontSize:13 },
+  tableGrid: { display:'grid', gridTemplateColumns:'repeat(auto-fill, minmax(155px, 1fr))', gap:10 },
+  tableCard: (occupied) => ({ background: occupied ? '#1a1700' : '#181818', border: `1px solid ${occupied ? '#4a3a10' : '#242424'}`, borderRadius:12, padding:14, display:'flex', flexDirection:'column', gap:6, cursor:'default' }),
+  tableName: { fontWeight:700, fontSize:15, color:'#f5e6c8' },
+  tableAmt: { color:'#e8c87a', fontWeight:700, fontSize:17 },
+  tableCaption: { color:'#555', fontSize:12 },
+  openBtn: { background:'#222', color:'#e8c87a', border:'none', borderRadius:7, padding:'9px 0', cursor:'pointer', fontWeight:600, fontSize:13, marginTop:4 },
+  backBtn: { background:'#222', color:'#c8b99a', border:'none', borderRadius:6, padding:'7px 13px', cursor:'pointer', fontSize:13 },
+  detailLayout: { display:'grid', gridTemplateColumns:'1fr 300px', gap:12, alignItems:'start' },
+  panel: { background:'#141414', border:'1px solid #222', borderRadius:12, padding:12 },
+  catScroll: { display:'flex', gap:6, flexWrap:'wrap', marginBottom:12 },
+  catChip: (active) => ({ background: active ? '#2a2000' : '#1e1e1e', border:`1px solid ${active ? '#e8c87a' : '#2a2a2a'}`, color: active ? '#e8c87a' : '#999', borderRadius:20, padding:'5px 11px', cursor:'pointer', fontSize:12, fontWeight: active ? 700 : 400 }),
+  prodGrid: { display:'grid', gridTemplateColumns:'repeat(auto-fill, minmax(120px, 1fr))', gap:7 },
+  prodCard: { background:'#1e1e1e', border:'1px solid #2a2a2a', borderRadius:10, padding:'11px 8px', cursor:'pointer', textAlign:'center' },
+  prodCardName: { color:'#f5e6c8', fontSize:12, fontWeight:600, marginBottom:5, lineHeight:1.3 },
+  prodCardPrice: { color:'#e8c87a', fontSize:13, fontWeight:700 },
+  orderTitle: { fontSize:15, fontWeight:700, color:'#e8c87a', marginBottom:10, borderBottom:'1px solid #252525', paddingBottom:8, letterSpacing:.5 },
+  orderRow: { display:'flex', alignItems:'center', gap:7, padding:'7px 0', borderBottom:'1px solid #1e1e1e' },
+  orderName: { color:'#f5e6c8', fontSize:13, fontWeight:600 },
+  orderSubPrice: { color:'#777', fontSize:11, marginTop:1 },
+  qtyWrap: { display:'flex', alignItems:'center', gap:4 },
+  qtyBtn: { background:'#2a2a2a', border:'none', color:'#e8c87a', width:26, height:26, borderRadius:5, cursor:'pointer', fontSize:16, fontWeight:700 },
+  qtyNum: { color:'#f5e6c8', fontWeight:700, minWidth:20, textAlign:'center', fontSize:13 },
+  rowTotal: { color:'#e8c87a', fontWeight:700, fontSize:13, minWidth:55, textAlign:'right' },
+  totalBar: { display:'flex', justifyContent:'space-between', alignItems:'center', borderTop:'1px solid #252525', paddingTop:10, marginTop:10, marginBottom:8 },
+  totalLabel: { color:'#888', fontSize:13, letterSpacing:1 },
+  totalAmt: { color:'#e8c87a', fontSize:24, fontWeight:800 },
+  payBtn: { background:'#e8c87a', color:'#111', border:'none', borderRadius:8, padding:'12px', cursor:'pointer', fontWeight:800, fontSize:14, width:'100%', letterSpacing:.3 },
+  emptyNote: { color:'#444', textAlign:'center', marginTop:40, fontSize:13 },
+  formCard: { background:'#181818', border:'1px solid #2e2e2e', borderRadius:10, padding:14, marginBottom:16 },
+  formTitle: { color:'#e8c87a', fontWeight:700, fontSize:14, marginBottom:10 },
+  formRow: { display:'flex', gap:7, alignItems:'center', flexWrap:'wrap' },
+  input: { background:'#111', border:'1px solid #333', borderRadius:6, color:'#f5e6c8', padding:'8px 10px', fontSize:14, outline:'none', flex:1, minWidth:80 },
+  select: { background:'#111', border:'1px solid #333', borderRadius:6, color:'#f5e6c8', padding:'8px 10px', fontSize:14, outline:'none' },
+  saveBtn: { background:'#1e3d2a', color:'#7aebaa', border:'none', borderRadius:6, padding:'8px 13px', cursor:'pointer', fontWeight:700, fontSize:13 },
+  cancelBtn: { background:'#3a1a1a', color:'#eb7a7a', border:'none', borderRadius:6, padding:'8px 13px', cursor:'pointer', fontWeight:700, fontSize:13 },
+  catGroupTitle: { color:'#e8c87a', fontWeight:700, fontSize:15, marginBottom:7, borderLeft:'3px solid #e8c87a', paddingLeft:9, marginTop:4 },
+  prodListCard: { background:'#181818', border:'1px solid #242424', borderRadius:8, padding:'10px 12px', display:'flex', alignItems:'center', gap:9, marginBottom:5 },
+  iconBtn: { background:'transparent', border:'none', cursor:'pointer', fontSize:15, padding:'2px 4px', opacity:.7 },
+  catListCard: { background:'#181818', border:'1px solid #242424', borderRadius:10, padding:'13px 14px', display:'flex', alignItems:'center', gap:12, marginBottom:7 },
+  overlay: { position:'fixed', inset:0, background:'rgba(0,0,0,.78)', display:'flex', alignItems:'center', justifyContent:'center', zIndex:200 },
+  modal: { background:'#181818', border:'1px solid #333', borderRadius:14, padding:22, width:'92%', maxWidth:400 },
+  modalHead: { display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:14, borderBottom:'1px solid #252525', paddingBottom:12 },
+  modalTitle: { fontSize:18, fontWeight:700, color:'#f5e6c8' },
+  closeBtn: { background:'#252525', border:'none', color:'#777', width:28, height:28, borderRadius:5, cursor:'pointer', fontSize:13, fontWeight:700 },
+  receiptRow: { display:'flex', justifyContent:'space-between', padding:'5px 0', color:'#c8b99a', fontSize:14 },
+  receiptAmt: { color:'#f5e6c8', fontWeight:600 },
+  notif: (type) => ({ position:'fixed', top:14, right:14, zIndex:999, padding:'11px 18px', borderRadius:8, color:'#fff', fontWeight:600, fontSize:13, background: type==='error' ? '#6a2020' : '#1e4a2e', boxShadow:'0 4px 20px rgba(0,0,0,.5)' }),
+};
+
+// ─── APP ────────────────────────────────────────────────────────────────────
+function App() {
+  const init = loadState();
+  const [tables, setTables]         = useState(init?.tables || DEFAULT_TABLES);
+  const [products, setProducts]     = useState(init?.products || DEFAULT_PRODUCTS);
+  const [categories, setCategories] = useState(init?.categories || DEFAULT_CATEGORIES);
+  const [tab, setTab]               = useState(TABS.TABLES);
+  const [selectedId, setSelectedId] = useState(null);
+  const [activeCat, setActiveCat]   = useState('all');
+  const [editTblId, setEditTblId]   = useState(null);
+  const [editTblName, setEditTblName] = useState('');
+  const [showNewProd, setShowNewProd] = useState(false);
+  const [showNewCat, setShowNewCat]   = useState(false);
+  const [newProd, setNewProd]   = useState({ name:'', price:'', categoryId:'' });
+  const [newCat, setNewCat]     = useState({ name:'', icon:'🍽️' });
+  const [editProd, setEditProd] = useState(null);
+  const [showPay, setShowPay]   = useState(false);
+  const [addCount, setAddCount] = useState(1);
+  const [notif, setNotif]       = useState(null);
+
+  // persist
+  useEffect(() => { saveState({ tables, products, categories }); }, [tables, products, categories]);
+
+  const notify = (msg, type='success') => {
+    setNotif({ msg, type });
+    setTimeout(() => setNotif(null), 2200);
+  };
+
+  const total = (t) => t.orders.reduce((s, o) => s + o.price * o.qty, 0);
+  const selectedTable = tables.find(t => t.id === selectedId);
+
+  // ── orders ──────────────────────────────────────────
+  const addToOrder = (product) => {
+    setTables(prev => prev.map(t => {
+      if (t.id !== selectedId) return t;
+      const ex = t.orders.find(o => o.productId === product.id);
+      return { ...t, orders: ex
+        ? t.orders.map(o => o.productId === product.id ? { ...o, qty: o.qty+1 } : o)
+        : [...t.orders, { productId: product.id, name: product.name, price: product.price, qty: 1 }]
+      };
+    }));
+  };
+
+  const changeQty = (productId, delta) => {
+    setTables(prev => prev.map(t => {
+      if (t.id !== selectedId) return t;
+      return { ...t, orders: t.orders.map(o => o.productId===productId ? {...o, qty: o.qty+delta} : o).filter(o => o.qty > 0) };
+    }));
+  };
+
+  const closeTable = () => {
+    setTables(prev => prev.map(t => t.id === selectedId ? { ...t, orders:[] } : t));
+    setShowPay(false);
+    setSelectedId(null);
+    notify('Masa hesabı kapatıldı ✓');
+  };
+
+  // ── tables ──────────────────────────────────────────
+  const addTables = () => {
+    const maxId = Math.max(...tables.map(t => t.id), 0);
+    const news = Array.from({ length: addCount }, (_, i) => ({ id: maxId+i+1, name:`Masa ${maxId+i+1}`, orders:[] }));
+    setTables(p => [...p, ...news]);
+    notify(`${addCount} masa eklendi`);
+  };
+  const removeTable = (id) => {
+    setTables(p => p.filter(t => t.id !== id));
+    if (selectedId === id) setSelectedId(null);
+    notify('Masa silindi', 'error');
+  };
+  const saveTblName = () => {
+    const name = editTblName.trim();
+    if (!name) return;
+    setTables(p => p.map(t => t.id === editTblId ? { ...t, name } : t));
+    setEditTblId(null);
+    notify('Masa adı güncellendi');
+  };
+
+  // ── products ─────────────────────────────────────────
+  const addProduct = () => {
+    if (!newProd.name.trim() || !newProd.price || !newProd.categoryId) { notify('Tüm alanları doldurun','error'); return; }
+    const maxId = Math.max(...products.map(p => p.id), 0);
+    setProducts(p => [...p, { id: maxId+1, name: newProd.name.trim(), price: parseFloat(newProd.price), categoryId: parseInt(newProd.categoryId) }]);
+    setNewProd({ name:'', price:'', categoryId:'' });
+    setShowNewProd(false);
+    notify('Ürün eklendi ✓');
+  };
+  const updateProduct = () => {
+    setProducts(p => p.map(pr => pr.id === editProd.id ? { ...pr, ...editProd } : pr));
+    setEditProd(null);
+    notify('Ürün güncellendi ✓');
+  };
+  const removeProduct = (id) => { setProducts(p => p.filter(pr => pr.id !== id)); notify('Ürün silindi','error'); };
+
+  // ── categories ───────────────────────────────────────
+  const addCategory = () => {
+    if (!newCat.name.trim()) { notify('Kategori adı girin','error'); return; }
+    const maxId = Math.max(...categories.map(c => c.id), 0);
+    setCategories(p => [...p, { id: maxId+1, ...newCat }]);
+    setNewCat({ name:'', icon:'🍽️' });
+    setShowNewCat(false);
+    notify('Kategori eklendi ✓');
+  };
+  const removeCategory = (id) => {
+    setCategories(p => p.filter(c => c.id !== id));
+    setProducts(p => p.filter(pr => pr.categoryId !== id));
+    notify('Kategori silindi', 'error');
+  };
+
+  const filteredProducts = activeCat === 'all' ? products : products.filter(p => p.categoryId === parseInt(activeCat));
+
+  // ─── RENDER ─────────────────────────────────────────
+  return (
+    <div style={S.root}>
+      {notif && <div className="notif" style={S.notif(notif.type)}>{notif.msg}</div>}
+
+      {/* HEADER */}
+      <div style={S.header}>
+        <div style={{ display:'flex', alignItems:'center', gap:10 }}>
+          <span style={{ fontSize:24 }}>🍽️</span>
+          <div>
+            <div style={S.headerTitle}>ADİSYON</div>
+            <div style={S.headerSub}>Yönetim Paneli</div>
+          </div>
+        </div>
+        <div style={S.tabBar}>
+          {[{k:TABS.TABLES,l:'Masalar'},{k:TABS.PRODUCTS,l:'Ürünler'},{k:TABS.CATEGORIES,l:'Kategoriler'}].map(({k,l}) => (
+            <button key={k} onClick={() => { setTab(k); setSelectedId(null); }} style={S.tab(tab===k)}>{l}</button>
+          ))}
+        </div>
+      </div>
+
+      {/* ── MASALAR LİSTESİ ── */}
+      {tab === TABS.TABLES && !selectedId && (
+        <div style={S.content}>
+          <div style={S.secHeader}>
+            <span style={S.secTitle}>Masalar</span>
+            <div style={{ display:'flex', gap:7, alignItems:'center' }}>
+              <input type="number" min={1} max={20} value={addCount}
+                onChange={e => setAddCount(Math.max(1, parseInt(e.target.value)||1))}
+                style={{ ...S.input, width:55, flex:'none', textAlign:'center' }} />
+              <button onClick={addTables} style={S.addBtn}>+ Masa Ekle</button>
+            </div>
+          </div>
+          <div style={S.tableGrid}>
+            {tables.map(t => {
+              const occ = t.orders.length > 0;
+              return (
+                <div key={t.id} style={S.tableCard(occ)}>
+                  {editTblId === t.id ? (
+                    <div style={{ display:'flex', gap:5, marginBottom:4 }}>
+                      <input value={editTblName} onChange={e => setEditTblName(e.target.value)}
+                        onKeyDown={e => e.key==='Enter' && saveTblName()}
+                        style={{ ...S.input, flex:1, fontSize:13 }} autoFocus />
+                      <button onClick={saveTblName} style={S.saveBtn}>✓</button>
+                      <button onClick={() => setEditTblId(null)} style={S.cancelBtn}>✕</button>
+                    </div>
+                  ) : (
+                    <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center' }}>
+                      <span style={S.tableName}>{t.name}</span>
+                      <div style={{ display:'flex', gap:3 }}>
+                        <button onClick={() => { setEditTblId(t.id); setEditTblName(t.name); }} style={S.iconBtn}>✏️</button>
+                        <button onClick={() => removeTable(t.id)} style={S.iconBtn}>🗑️</button>
+                      </div>
+                    </div>
+                  )}
+                  <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', minHeight:24 }}>
+                    {occ ? (<><span style={{ color:'#e8c87a', fontSize:12 }}>{t.orders.length} kalem</span><span style={S.tableAmt}>{total(t).toLocaleString('tr-TR')} ₺</span></>) : <span style={S.tableCaption}>Boş</span>}
+                  </div>
+                  <button onClick={() => setSelectedId(t.id)} style={S.openBtn}>{occ ? 'Adisyonu Gör' : 'Aç'}</button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* ── MASA DETAY ── */}
+      {tab === TABS.TABLES && selectedId && selectedTable && (
+        <div style={S.content}>
+          <div style={{ display:'flex', alignItems:'center', gap:10, marginBottom:14 }}>
+            <button onClick={() => setSelectedId(null)} style={S.backBtn}>← Geri</button>
+            <span style={S.secTitle}>{selectedTable.name}</span>
+          </div>
+          <div style={S.detailLayout}>
+            {/* Ürün paneli */}
+            <div style={S.panel}>
+              <div style={S.catScroll}>
+                <button onClick={() => setActiveCat('all')} style={S.catChip(activeCat==='all')}>Tümü</button>
+                {categories.map(c => (
+                  <button key={c.id} onClick={() => setActiveCat(String(c.id))} style={S.catChip(activeCat===String(c.id))}>{c.icon} {c.name}</button>
+                ))}
+              </div>
+              <div style={S.prodGrid}>
+                {filteredProducts.map(p => (
+                  <button key={p.id} onClick={() => addToOrder(p)} style={S.prodCard}>
+                    <div style={S.prodCardName}>{p.name}</div>
+                    <div style={S.prodCardPrice}>{p.price.toLocaleString('tr-TR')} ₺</div>
+                  </button>
+                ))}
+              </div>
+            </div>
+            {/* Adisyon paneli */}
+            <div style={{ ...S.panel, display:'flex', flexDirection:'column', minHeight:360 }}>
+              <div style={S.orderTitle}>Sipariş</div>
+              {selectedTable.orders.length === 0 ? (
+                <div style={S.emptyNote}>Henüz ürün eklenmedi</div>
+              ) : (<>
+                <div style={{ flex:1, overflowY:'auto', maxHeight:320 }}>
+                  {selectedTable.orders.map(o => (
+                    <div key={o.productId} style={S.orderRow}>
+                      <div style={{ flex:1 }}>
+                        <div style={S.orderName}>{o.name}</div>
+                        <div style={S.orderSubPrice}>{o.price.toLocaleString('tr-TR')} ₺</div>
+                      </div>
+                      <div style={S.qtyWrap}>
+                        <button onClick={() => changeQty(o.productId,-1)} style={S.qtyBtn}>−</button>
+                        <span style={S.qtyNum}>{o.qty}</span>
+                        <button onClick={() => changeQty(o.productId,1)} style={S.qtyBtn}>+</button>
+                      </div>
+                      <div style={S.rowTotal}>{(o.price*o.qty).toLocaleString('tr-TR')} ₺</div>
+                    </div>
+                  ))}
+                </div>
+                <div style={S.totalBar}>
+                  <span style={S.totalLabel}>TOPLAM</span>
+                  <span style={S.totalAmt}>{total(selectedTable).toLocaleString('tr-TR')} ₺</span>
+                </div>
+                <button onClick={() => setShowPay(true)} style={S.payBtn}>🧾 Hesap Al</button>
+              </>)}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── ÜRÜNLER ── */}
+      {tab === TABS.PRODUCTS && (
+        <div style={S.content}>
+          <div style={S.secHeader}>
+            <span style={S.secTitle}>Ürünler</span>
+            <button onClick={() => setShowNewProd(true)} style={S.addBtn}>+ Yeni Ürün</button>
+          </div>
+          {showNewProd && (
+            <div style={S.formCard}>
+              <div style={S.formTitle}>Yeni Ürün</div>
+              <div style={S.formRow}>
+                <input placeholder="Ürün adı" value={newProd.name} onChange={e => setNewProd({...newProd, name:e.target.value})} style={S.input} />
+                <input placeholder="Fiyat (₺)" type="number" value={newProd.price} onChange={e => setNewProd({...newProd, price:e.target.value})} style={{ ...S.input, width:100, flex:'none' }} />
+                <select value={newProd.categoryId} onChange={e => setNewProd({...newProd, categoryId:e.target.value})} style={S.select}>
+                  <option value="">Kategori</option>
+                  {categories.map(c => <option key={c.id} value={c.id}>{c.icon} {c.name}</option>)}
+                </select>
+                <button onClick={addProduct} style={S.saveBtn}>Ekle</button>
+                <button onClick={() => setShowNewProd(false)} style={S.cancelBtn}>İptal</button>
+              </div>
+            </div>
+          )}
+          {categories.map(cat => {
+            const catProds = products.filter(p => p.categoryId === cat.id);
+            if (!catProds.length) return null;
+            return (
+              <div key={cat.id} style={{ marginBottom:20 }}>
+                <div style={S.catGroupTitle}>{cat.icon} {cat.name}</div>
+                {catProds.map(p => (
+                  <div key={p.id} style={S.prodListCard}>
+                    {editProd?.id === p.id ? (
+                      <div style={{ ...S.formRow, flex:1 }}>
+                        <input value={editProd.name} onChange={e => setEditProd({...editProd, name:e.target.value})} style={S.input} />
+                        <input type="number" value={editProd.price} onChange={e => setEditProd({...editProd, price:parseFloat(e.target.value)})} style={{ ...S.input, width:90, flex:'none' }} />
+                        <select value={editProd.categoryId} onChange={e => setEditProd({...editProd, categoryId:parseInt(e.target.value)})} style={S.select}>
+                          {categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                        </select>
+                        <button onClick={updateProduct} style={S.saveBtn}>✓</button>
+                        <button onClick={() => setEditProd(null)} style={S.cancelBtn}>✕</button>
+                      </div>
+                    ) : (<>
+                      <div style={{ flex:1 }}>
+                        <div style={{ color:'#f5e6c8', fontWeight:600, fontSize:14 }}>{p.name}</div>
+                        <div style={{ color:'#e8c87a', fontSize:13, marginTop:2 }}>{p.price.toLocaleString('tr-TR')} ₺</div>
+                      </div>
+                      <button onClick={() => setEditProd({...p})} style={S.iconBtn}>✏️</button>
+                      <button onClick={() => removeProduct(p.id)} style={S.iconBtn}>🗑️</button>
+                    </>)}
+                  </div>
+                ))}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* ── KATEGORİLER ── */}
+      {tab === TABS.CATEGORIES && (
+        <div style={S.content}>
+          <div style={S.secHeader}>
+            <span style={S.secTitle}>Kategoriler</span>
+            <button onClick={() => setShowNewCat(true)} style={S.addBtn}>+ Yeni Kategori</button>
+          </div>
+          {showNewCat && (
+            <div style={S.formCard}>
+              <div style={S.formTitle}>Yeni Kategori</div>
+              <div style={S.formRow}>
+                <input placeholder="Emoji" value={newCat.icon} onChange={e => setNewCat({...newCat, icon:e.target.value})} style={{ ...S.input, width:70, flex:'none', textAlign:'center', fontSize:18 }} />
+                <input placeholder="Kategori adı" value={newCat.name} onChange={e => setNewCat({...newCat, name:e.target.value})} style={S.input} />
+                <button onClick={addCategory} style={S.saveBtn}>Ekle</button>
+                <button onClick={() => setShowNewCat(false)} style={S.cancelBtn}>İptal</button>
+              </div>
+            </div>
+          )}
+          {categories.map(cat => {
+            const cnt = products.filter(p => p.categoryId === cat.id).length;
+            return (
+              <div key={cat.id} style={S.catListCard}>
+                <span style={{ fontSize:26 }}>{cat.icon}</span>
+                <div style={{ flex:1 }}>
+                  <div style={{ color:'#f5e6c8', fontWeight:700, fontSize:15 }}>{cat.name}</div>
+                  <div style={{ color:'#555', fontSize:12, marginTop:2 }}>{cnt} ürün</div>
+                </div>
+                <button onClick={() => removeCategory(cat.id)} style={S.iconBtn}>🗑️</button>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* ── HESAP MODALI ── */}
+      {showPay && selectedTable && (
+        <div style={S.overlay} onClick={() => setShowPay(false)}>
+          <div style={S.modal} onClick={e => e.stopPropagation()}>
+            <div style={S.modalHead}>
+              <span style={S.modalTitle}>🧾 {selectedTable.name} — Hesap</span>
+              <button onClick={() => setShowPay(false)} style={S.closeBtn}>✕</button>
+            </div>
+            <div style={{ borderBottom:'1px solid #252525', marginBottom:12, paddingBottom:4 }}>
+              {selectedTable.orders.map(o => (
+                <div key={o.productId} style={S.receiptRow}>
+                  <span>{o.name} × {o.qty}</span>
+                  <span style={S.receiptAmt}>{(o.price*o.qty).toLocaleString('tr-TR')} ₺</span>
+                </div>
+              ))}
+            </div>
+            <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:18 }}>
+              <span style={{ color:'#888', letterSpacing:1, fontSize:14 }}>TOPLAM</span>
+              <span style={{ color:'#e8c87a', fontSize:28, fontWeight:800 }}>{total(selectedTable).toLocaleString('tr-TR')} ₺</span>
+            </div>
+            <button onClick={closeTable} style={S.payBtn}>Hesabı Kapat &amp; Masayı Temizle</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+</script>
+<script>
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js'));
+  }
+</script>
+</body>
+</html>
